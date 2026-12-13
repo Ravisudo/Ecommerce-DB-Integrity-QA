@@ -1,0 +1,16 @@
+Test_Case_ID,Module,Scenario,Frontend_Action,Expected_DB_State,SQL_Validation_Query
+TC-DB-01,Cart,Add item to cart,User adds Product X to Cart,N/A - Usually Redis/Local Storage state until Checkout,N/A
+TC-DB-02,Checkout,Initiate Checkout,User clicks 'Proceed to Checkout',Record inserted into `orders` with status='pending',"SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 1;"
+TC-DB-03,Checkout,Add Shipping Address,User enters shipping info,"`orders.shipping_address` metric updated","SELECT shipping_address FROM orders WHERE id=?;"
+TC-DB-04,Payment,Submit Payment,User clicks 'Pay Now',"Record created in `payments` with status='pending'","SELECT status FROM payments WHERE order_id=?;"
+TC-DB-05,Payment,Payment Webhook Success,Stripe confirms payment,"`payments.status` changes to 'success'. `orders.status` changes to 'confirmed'.","SELECT p.status, o.status FROM payments p JOIN orders o ON p.order_id=o.id WHERE o.id=?;"
+TC-DB-06,Inventory,Stock Deduction,Order becomes 'confirmed',"`inventory.stock` decrements exactly by `order_items.quantity`","SELECT stock FROM inventory WHERE product_id=?;"
+TC-DB-07,Integrity,Prevent negative stock,Multiple users buy last 1 item concurrently,Constraint fails; rollback transaction."SELECT stock FROM inventory WHERE stock < 0;"
+TC-DB-08,Payment,Payment Failed,User card declined,"`payments.status`='failed', `orders.status`='pending'","SELECT * FROM payments WHERE status='failed';"
+TC-DB-09,Fulfillment,Ship Order,Admin marks order shipped,"`orders.status`='shipped'. `shipping_address` MUST NOT BE NULL.","SELECT * FROM orders WHERE status='shipped' AND shipping_address IS NULL;"
+TC-DB-10,Integrity,Confirm Order Item prices,Purchase occurs during a sale/price drop,`order_items.price_at_purchase` freezes the price at the time. Changing `products.price` later does not affect past orders.,"SELECT oi.price_at_purchase, p.price FROM order_items oi JOIN products p ON oi.product_id=p.id;"
+TC-DB-11,Integrity,Duplicate Payments Prevention,User double-clicks Pay button rapidly,"Only 1 payment record per `transaction_id`. Only 1 'success' payment per order.","SELECT order_id, count(*) FROM payments GROUP BY order_id HAVING count(*) > 1;"
+TC-DB-12,Fulfillment,Cancelled Order Refund,Order is cancelled by user,"`orders.status`='cancelled', `payments.status`='refunded', inventory increments back.","SELECT * FROM payments WHERE status='refunded';"
+TC-DB-13,Integrity,Orphaned Orders Check,Order is confirmed but payment missing,Should not exist. A confirmed order MUST have a success payment record.,"SELECT * FROM orders o LEFT JOIN payments p ON o.id = p.order_id WHERE p.id IS NULL AND o.status='confirmed';"
+TC-DB-14,Performance,Checkout Speed,Concurrent Load on Orders table,Insert must execute < 200ms.,EXPLAIN ANALYZE SELECT * FROM orders;
+TC-DB-15,Integrity,Data Consistency Validation,Order Total calculation,"`orders.total` MUST equal sum(`order_items.price_at_purchase` * `quantity`)","SELECT o.total, sum(oi.price_at_purchase * oi.quantity) FROM orders o JOIN order_items oi..."
